@@ -2,64 +2,202 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-Automated bot for Active Citizen platform (ag.mos.ru).
+Автоматизированный бот для платформы «Активный гражданин» (ag.mos.ru).
 
-## Features
+## Возможности
 
-- Auto-complete polls
-- Auto-rate novelties
-- Auto-like news
-- CAPTCHA detection
-- Session persistence
-- Detailed logging
+- ✅ Автоматическое прохождение голосований (опросов)
+- ✅ Автоматическая оценка новинок
+- ✅ Автоматическая оценка новостей (лайки)
+- ✅ Обнаружение CAPTCHA и безопасная остановка
+- ✅ Сохранение сессий между запусками
+- ✅ Подробное логирование действий
 
-## Installation (Chrome extension)
+---
 
-1. Open chrome://extensions/
-2. Enable Developer Mode
-3. Click Load unpacked
-4. Select this repository folder
-5. Click AG icon in extensions menu
+## Установка (Chrome extension)
 
-## Usage
+### Шаг 1: Откройте страницу расширений
 
-### Polls
-1. Open https://ag.mos.ru/polls?filters=active
-2. Click extension icon - Start Route
-3. Bot auto-answers all questions
+Запустите Google Chrome и перейдите по адресу:
 
-### Novelties
-1. Open https://ag.mos.ru/novelties?filters=active
-2. Click extension icon - Novelty Ratings
-3. Select ratings - Submit Selected
+```
+chrome://extensions/
+```
 
-## Node.js alternative
+### Шаг 2: Включите режим разработчика
 
-npm install and npm start
+В правом верхнем углу страницы включите переключатель **«Режим разработчика»**.
 
-## Configuration
+### Шаг 3: Загрузите расширение
 
-Edit config.json to customize limits and delays.
+1. Нажмите кнопку **«Загрузить распакованное расширение»**
+2. В открывшемся окне выберите папку с этим репозиторием
+3. Расширение «АГ · Мои решения» появится в списке
 
-## Important
+### Шаг 4: Проверьте установку
 
-Personal participation required. CAPTCHA stops automation. Unofficial tool.
+Значок «АГ» появится в меню расширений (справа вверху, значок пазла).
 
-## Structure
+---
 
-manifest.json - Chrome extension manifest
-core.js - Automation logic
-panel.js - Control panel
-launch.js - Service worker
-popup.html - Launch window
-popup.js - Popup logic
-config.json - Configuration
-bot.js - Node.js Puppeteer
-package.json - Dependencies
-LICENSE - MIT License
-.gitignore - Git exclusions
-README.md - Documentation
+## Пример установки (скриншоты)
 
-## License
+```
+┌─────────────────────────────────────────────────────┐
+│  chrome://extensions/                               │
+│                                                     │
+│  ┌───────────────────────────────────────────────┐ │
+│  │ 🔍 Поиск расширений                           │ │
+│  └───────────────────────────────────────────────┘ │
+│                                                     │
+│  ☑️ Режим разработчика                              │
+│                                                     │
+│  ┌───────────────────────────────────────────────┐ │
+│  │ 📦 АГ · Мои решения                           │ │
+│  │    ID: abc123...                              │ │
+│  │    [Разрешения] [Удалить]                     │ │
+│  └───────────────────────────────────────────────┘ │
+└─────────────────────────────────────────────────────┘
+```
 
-MIT License - free use, modify, distribute.
+---
+
+## Автоматическое голосование
+
+### Опросы
+
+1. Откройте `https://ag.mos.ru/polls?filters=active`
+2. Нажмите значок расширения → **«Начать маршрут»**
+3. Бот автоматически ответит на все вопросы
+
+### Новинки
+
+1. Откройте `https://ag.mos.ru/novelties?filters=active`
+2. Нажмите значок расширения → **«Оценки новинок»**
+3. Выберите оценку для каждой публикации:
+   - Отлично
+   - Хорошо
+   - Не знаю
+   - Не очень
+   - Плохо
+4. Нажмите **«Отправить выбранные»**
+
+---
+
+## Node.js скрипт (альтернатива)
+
+Если вы предпочитаете запускать бот из командной строки:
+
+```bash
+# Установите зависимости
+npm install
+
+# Скачайте Chrome для Puppeteer
+npx puppeteer browsers install chrome
+
+# Запустите бота
+npm start
+```
+
+---
+
+## Конфигурация
+
+Откройте `config.json` для настройки:
+
+```json
+{
+  "automation": {
+    "polls": {
+      "enabled": true,
+      "maxPolls": 10,
+      "delayBetweenPolls": 3000
+    },
+    "novelties": {
+      "enabled": true,
+      "maxNovelties": 20,
+      "delayBetweenNovelties": 2000
+    },
+    "news": {
+      "enabled": false
+    }
+  }
+}
+```
+
+### Параметры
+
+| Параметр | Описание | По умолчанию |
+|----------|----------|--------------|
+| `polls.enabled` | Включить опросы | `true` |
+| `polls.maxPolls` | Макс. опросов за сеанс | `10` |
+| `polls.delayBetweenPolls` | Задержка между опросами (мс) | `3000` |
+| `novelties.enabled` | Включить новинки | `true` |
+| `novelties.maxNovelties` | Макс. новинок за сеанс | `20` |
+| `news.enabled` | Включить новости | `false` |
+
+---
+
+## Структура проекта
+
+```
+active-citizen-bot/
+├── manifest.json     # Манифест Chrome extension
+├── core.js           # Логика автоматизации
+├── panel.js          # Панель управления
+├── launch.js         # Фоновый service worker
+├── popup.html        # Окно запуска
+├── popup.js          # Логика popup
+├── config.json       # Конфигурация
+├── bot.js            # Node.js Puppeteer скрипт
+├── package.json      # Зависимости Node.js
+├── LICENSE           # MIT License
+├── .gitignore        # Исключения для Git
+├── README.md         # Документация
+├── ag16.png          # Иконка 16×16
+├── ag32.png          # Иконка 32×32
+├── ag48.png          # Иконка 48×48
+└── ag128.png         # Иконка 128×128
+```
+
+---
+
+## Важные замечания
+
+⚠️ **Личное участие** — платформа «Активный гражданин» требует личного и самостоятельного участия. Используйте бот на свой страх и риск.
+
+⚠️ **CAPTCHA** — при обнаружении проверки бот автоматически останавливается. Пройдите CAPTCHA вручную, затем перезапустите бот.
+
+⚠️ **Ответственность** — это неофициальная разработка. Не связано с оператором платформы «Активный гражданин».
+
+⚠️ **Безопасность** — не передавайте свои учётные данные третьим лицам. Бот работает локально в вашем браузере.
+
+---
+
+## Лицензия
+
+[MIT License](LICENSE)
+
+Разрешается бесплатное использование, копирование, модификация и распространение программного обеспечения.
+
+---
+
+## Требования
+
+- Google Chrome 120+
+- Node.js 18+ (для скрипта)
+- macOS, Linux или Windows
+- Интернет-соединение
+
+---
+
+## Поддержка
+
+Если у вас возникли вопросы или проблемы:
+
+1. Проверьте, что расширение загружено из правильной папки
+2. Убедитесь, что режим разработчика включён
+3. Перезагрузите страницу `ag.mos.ru`
+4. Проверьте консоль расширения (F12)
+
