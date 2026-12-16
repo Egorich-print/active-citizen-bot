@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "АГ · Мои решения",
+  "description": "Мои решения на ag.mos.ru. Панель в Chrome, очередь, журнал и проверка подключения.",
+  "version": "0.8.0",
+  "permissions": [
+    "storage",
+    "scripting",
+    "activeTab"
+  ],
+  "host_permissions": [
+    "https://ag.mos.ru/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "АГ · Открыть панель",
+    "default_icon": {
+      "16": "ag16.png",
+      "32": "ag32.png",
+      "48": "ag48.png",
+      "128": "ag128.png"
+    }
+  },
+  "background": {
+    "service_worker": "launch.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://ag.mos.ru/*"
+      ],
+      "js": [
+        "core.js",
+        "panel.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "16": "ag16.png",
+    "32": "ag32.png",
+    "48": "ag48.png",
+    "128": "ag128.png"
+  }
+}

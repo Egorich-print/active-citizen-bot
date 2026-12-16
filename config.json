@@ -1,0 +1,35 @@
+{
+  "account": {
+    "email": "",
+    "password": ""
+  },
+  "automation": {
+    "polls": {
+      "enabled": true,
+      "strategy": "random",
+      "maxPolls": 10,
+      "delayBetweenPolls": 3000
+    },
+    "novelties": {
+      "enabled": true,
+      "strategy": "random",
+      "maxNovelties": 20,
+      "delayBetweenNovelties": 2000
+    },
+    "news": {
+      "enabled": false,
+      "strategy": "random",
+      "maxNews": 10,
+      "delayBetweenNews": 2000
+    }
+  },
+  "browser": {
+    "headless": true,
+    "userDataDir": "./chrome-data",
+    "timeout": 60000
+  },
+  "logging": {
+    "level": "info",
+    "saveReport": true
+  }
+}

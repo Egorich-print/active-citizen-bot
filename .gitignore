@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Browser data
+chrome-data/
+
+# Logs
+*.log
+reports/
+
+# Environment
+.env
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>АГ · Мои решения</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.46 system-ui,Arial,sans-serif;color:#162f3c;background:#f4f7f8;width:358px;padding:18px;margin-inline:auto}
+@media(min-width:560px){body{margin:7vh auto;width:480px;border-radius:18px;background:white;box-shadow:0 10px 36px #30454c1c}html{background:#f0f5f5}}
+header,footer,.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+header{font-weight:700;font-size:18px;margin-bottom:15px}
+.tag{font-size:12px;border:1px solid #cbdbdc;border-radius:8px;padding:2px 6px;color:#3e6367;font-weight:600}
+article{background:white;border:1px solid #d7e2e4;border-radius:12px;padding:13px;margin-bottom:13px}
+h1{font-size:15px;line-height:1.3;margin:0 0 4px}
+p{margin:4px 0;color:#4a626b}
+button,a{font:inherit;cursor:pointer;color:#11453f;text-decoration:none;border:1px solid #c7d9db;border-radius:9px;background:white;padding:9px 10px;text-align:center}
+button:hover,a:hover{background:#ebf3f3}button:focus-visible,a:focus-visible{outline:3px solid #ecad25}
+button:disabled{opacity:.55;cursor:wait}
+#show{display:block;background:#09675d;color:#fff;font-weight:600;width:100%;margin:10px 0}#show:hover{background:#005449}
+.row>*{flex:1}footer{margin-top:15px;font-size:12px;color:#53676f}
+footer button{padding:3px 5px;border:0;background:transparent;text-decoration:underline}
+code{display:block;font:12px/1.5 monospace;color:#2d5965;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}
+#state[data-type=ok]{color:#086458}#state[data-type=warn]{color:#924219}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>АГ · Мои решения<span class="tag">0.8.0</span></header>
+<p id="welcome" hidden>Можно оставить эту вкладку открытой. Для повторного запуска нажмите значок «АГ · Мои решения» в меню расширений Chrome.</p>
+<article aria-live="polite"><h1 id="state">Расширение установлено</h1><p id="info">Если кнопки не отвечают, откройте сайт по ссылке ниже и проверьте версию на странице расширений.</p><code id="problem" hidden></code></article>
+<button id="show">Открыть панель АГ</button>
+<div class="row"><a href="https://ag.mos.ru/novelties?filters=active" target="_blank" rel="noopener">Открыть сайт</a><button id="retry">Переподключить</button></div>
+<p id="worker" style="font-size:12px">Проверяю фоновый процесс…</p><footer><span>Проверка без отправки ответов</span><button id="copy">Скопировать отчёт</button></footer>
+<script src="popup.js"></script>
+</body></html>
