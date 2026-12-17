@@ -1,12 +1,13 @@
 {
   "name": "active-citizen-bot",
-  "version": "1.0.0",
-  "description": "Automated bot for Active Citizen (ag.mos.ru) - polls and novelties",
-  "main": "bot.js",
+  "version": "0.9.0",
+  "description": "Расширение для предпросмотра собственных решений на АГ",
+  "private": true,
   "type": "module",
   "scripts": {
-    "start": "node bot.js",
-    "dev": "node --watch bot.js"
+    "build": "node build.cjs",
+    "build:fixture": "node build.cjs --fixture",
+    "test:package": "node build.test.cjs"
   },
   "dependencies": {
     "puppeteer": "^23.0.0"

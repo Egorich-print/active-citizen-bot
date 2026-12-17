@@ -25,11 +25,12 @@ code{display:block;font:12px/1.5 monospace;color:#2d5965;white-space:pre-wrap;ov
 </style>
 </head>
 <body>
-<header>АГ · Мои решения<span class="tag">0.8.0</span></header>
-<p id="welcome" hidden>Можно оставить эту вкладку открытой. Для повторного запуска нажмите значок «АГ · Мои решения» в меню расширений Chrome.</p>
+<header>АГ · Мои решения<span class="tag" id="version"></span></header>
+<p id="welcome" hidden>Для повторного открытия панели нажмите значок «АГ · Мои решения» в меню расширений Chrome.</p>
+<p>На рабочем сайте АГ автоотправка отключена. Черновик и предпросмотр — в панели, участие — вручную на сайте.</p>
 <article aria-live="polite"><h1 id="state">Расширение установлено</h1><p id="info">Если кнопки не отвечают, откройте сайт по ссылке ниже и проверьте версию на странице расширений.</p><code id="problem" hidden></code></article>
 <button id="show">Открыть панель АГ</button>
 <div class="row"><a href="https://ag.mos.ru/novelties?filters=active" target="_blank" rel="noopener">Открыть сайт</a><button id="retry">Переподключить</button></div>
-<p id="worker" style="font-size:12px">Проверяю фоновый процесс…</p><footer><span>Проверка без отправки ответов</span><button id="copy">Скопировать отчёт</button></footer>
+<p id="worker" style="font-size:12px">Проверяю фоновый процесс…</p><footer><span>Отчёт без ответов и данных сайта</span><button id="copy">Скопировать отчёт</button></footer>
 <script src="popup.js"></script>
 </body></html>

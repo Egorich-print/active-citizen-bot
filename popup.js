@@ -4,7 +4,11 @@
  const address="https://ag.mos.ru/novelties?filters=active";
  const welcome=location.search==="?welcome";
  $("welcome").hidden=!welcome;
- const version=chrome.runtime.getManifest().version;
+ const manifest=chrome.runtime.getManifest();
+ const version=manifest.version;
+ $("version").textContent=version;
+ const site="https://ag.mos.ru",fixture="http://127.0.0.1:8765";
+ const origins=manifest.host_permissions?.includes("http://127.0.0.1/*")?[fixture]:[site];
  let report="",active=false;
  function status(title,text,code="",type="ok"){
    $("state").textContent=title;$("state").dataset.type=type;
@@ -26,14 +30,15 @@
    }).catch(()=>{$("worker").textContent="Фоновый процесс не отвечает · WORKER"});
    try{
      const [here]=await deadline(chrome.tabs.query({active:true,currentWindow:true}));
-     const ag=t=>t?.url?.startsWith("https://ag.mos.ru/");
+     const ag=t=>{try{return origins.includes(new URL(t.url).origin)}catch{return false}};
      let tab=ag(here)?here:null;
      if(!tab){
-       const candidates=await deadline(chrome.tabs.query({currentWindow:true,url:"https://ag.mos.ru/*"}));
-       if(candidates.length>1){
+       const candidates=await deadline(chrome.tabs.query({currentWindow:true,url:origins.map(origin=>origin===fixture?"http://127.0.0.1/*":origin+"/*")}));
+       const allowed=candidates.filter(ag);
+       if(allowed.length>1){
          status("Открыто несколько вкладок АГ","Перейдите на нужную вкладку и нажмите значок расширения ещё раз.");return;
        }
-       if(candidates.length===1)tab=candidates[0];
+       if(allowed.length===1)tab=allowed[0];
      }
      if(!tab){
        if(mode==="show"){
@@ -56,7 +61,7 @@
      if(!result?.ok){
        status("Нет связи с панелью","Нажмите «Переподключить». Если ошибка повторится, скопируйте отчёт.",stage+" · "+(result?.code||"NOT_READY"),"warn");return;
      }
-     const info=result.blocked?"На сайте проверка. Завершите её самостоятельно.":!result.main?"Сайт ещё загружается. Панель уже доступна.":result.count?"В очереди "+result.count+" карточек.":"Можно открыть «Мои решения» или перейти к списку оценок.";
+     const info=result.blocked?"На странице проверка. Завершите её самостоятельно.":!result.main?"Страница ещё загружается. Панель уже доступна.":result.fixture?"Локальный стенд с синтетическими карточками.":"Доступны черновик и предпросмотр. Автоотправка на АГ отключена.";
      status("Панель подключена",info,"AG "+result.version+" · "+(result.blocked?"CHECK":result.main?"READY":"WAIT_SITE"));
      if(mode!=="probe"){
        if(welcome||here?.id!==tab.id)await chrome.tabs.update(tab.id,{active:true});

@@ -1,780 +1,607 @@
 (async()=>{
-  // Register the message listener synchronously. "Ready" only after the panel is usable.
   if(globalThis.ag8Boot)return globalThis.ag8Boot.start();
-  let C=globalThis.AGroute;
-  const boot={pending:null,ready:false,host:null,code:"START",reply:null};
-  globalThis.ag8Boot=boot;
-  const valid=()=>!!chrome.runtime?.id;
-  function limit(promise){
+  const AG9_PANEL_FIXTURE=false;
+  const SITE="https://ag.mos.ru", LOOPBACK="http://127.0.0.1:8765";
+  const fixture=()=>AG9_PANEL_FIXTURE&&location.origin===LOOPBACK;
+  if(location.origin!==SITE&&!fixture())return;
+  const boot=globalThis.ag8Boot={ready:false,code:"START",pending:null};
+  const C=globalThis.AGroute;
+  const send=async msg=>{
     let timer;
-    return Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error("WORKER_TIMEOUT")),3200))]).finally(()=>clearTimeout(timer));
-  }
-  async function send(msg){
-    try{return await limit(chrome.runtime.sendMessage(msg))}
-    catch(e){throw Error(e?.message==="WORKER_TIMEOUT"?"WORKER_TIMEOUT":"WORKER_CONNECTION")}
-  }
-  const install=async()=>{
-    boot.code="CORE";
-    C=globalThis.AGroute;
-    if(!C?.inspect)throw Error("CORE");
-    boot.code="WORKER";
-  async function access(op,key,value){
-    const r=await send({type:"ag8-state",op,key,value});
-    if(!r?.ok)throw Error("STORAGE");
-    return r.data;
-  }
-  const store={get:k=>access("get",k),set:o=>access("set",Object.keys(o)[0],Object.values(o)[0]),remove:k=>access("remove",k)};
-  const id=await send({type:"ag8-id"});
-  if(!Number.isInteger(id))throw Error("NO_TAB_ID");
-  boot.code="STORAGE";
-  const key="route8:"+id, origin="https://ag.mos.ru";
-  const saved=(await store.get(key))[key];
-  boot.code="UI";
-  const host=document.createElement("div");
-  boot.host=host;
-  host.setAttribute("data-ag-panel","0.8.0");
-  host.style.cssText="display:block!important;position:fixed!important;z-index:2147483640!important;bottom:14px!important;left:14px!important;visibility:visible!important;opacity:1!important;pointer-events:auto!important;max-width:calc(100vw - 28px)!important";
-  const shadow=host.attachShadow({mode:"closed"});
-  function empty(node){
-    if(typeof node.replaceChildren==="function")node.replaceChildren();
-    else node.textContent="";
-  }
-  function mount(root,children){
-    for(const spec of children){
-      if(typeof spec==="string"){root.append(spec);continue}
-      const [tag,attrs,parts]=spec,child=document.createElement(tag);
-      for(const [key,value] of Object.entries(attrs))child.setAttribute(key,value);
-      mount(child,parts);root.append(child);
+    try{
+      return await Promise.race([chrome.runtime.sendMessage(msg),new Promise((_,reject)=>
+        timer=setTimeout(()=>reject(Error("WORKER_TIMEOUT")),3200))]);
+    }catch(e){throw Error(e?.message==="WORKER_TIMEOUT"?"WORKER_TIMEOUT":"WORKER_CONNECTION")}
+    finally{clearTimeout(timer)}
+  };
+  const individual=/^\/(polls|novelties)\/[1-9]\d{0,14}$/;
+  const path=()=>location.pathname;
+  const knownText=s=>typeof s==="string"&&s.length>0&&s.length<=300&&C.clean(s)===s&&!/[\x00-\x1f\x7f]/.test(s);
+  const safeError=()=>"Не удалось связаться с расширением. Проверьте подключение панели.";
+
+  async function install(){
+    if(!C?.previewPlan)throw Error("CORE");
+    const id=await send({type:"ag8-id"});
+    if(!Number.isInteger(id))throw Error("NO_TAB_ID");
+    // Never read or restore route8:<id> jobs, including previously armed 0.8 jobs.
+    const key="route8:"+id+":draft";
+    const load=await send({type:"ag8-state",op:"get",key});
+    if(!load?.ok)throw Error("STORAGE");
+    const dev=fixture();
+    let run=null,pending=null,generation=0,stopping=false,detached=false,leaving=false,starting=false;
+    const host=document.createElement("div");
+    host.setAttribute("data-ag-panel","0.9");
+    host.style.cssText="position:fixed!important;z-index:2147483640!important;bottom:14px!important;left:14px!important;max-width:calc(100vw - 28px)!important";
+    const shadow=host.attachShadow({mode:"closed"});
+    function add(parent,tag,text,attrs={}){
+      const node=document.createElement(tag);
+      if(text)node.textContent=text;
+      for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);
+      parent.append(node);
+      return node;
     }
-  }
-  mount(shadow,[
- [
-  "style",
-  {},
-  [
-   "\n  :host{all:initial;display:block;position:fixed;bottom:14px;left:14px;z-index:2147483600;font:14px/1.4 system-ui,sans-serif;color:#132939;max-width:calc(100vw - 28px)}\n  *{box-sizing:border-box}button,a{font:inherit;cursor:pointer;border-radius:9px;border:1px solid #c7d7df;color:#143e51;background:white;padding:7px 11px;text-decoration:none}\n  button:hover,a:hover{background:#e6f3f6}button:focus-visible,a:focus-visible{outline:3px solid #eda800}\n  .green{color:white;background:#08675c;border-color:#08675c;font-weight:600}.green:hover{background:#064c43}\n  section{width:344px;max-width:100%;background:#fff;border-radius:18px;padding:16px;box-shadow:0 8px 34px #0a263430;border:1px solid #ccdae0;max-height:75vh;overflow:auto}\n  header,nav{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}header{font-weight:700;font-size:16px}\n  nav{justify-content:flex-start;margin-top:10px}#hide{line-height:1;font-size:18px;padding:5px 10px}p{margin:9px 0;overflow-wrap:anywhere}\n  #counter,#hint,small{font-size:12px;color:#526974}#status{background:#edf6f6;padding:10px;border-radius:9px}#name{font-weight:650}\n  #log p{border-top:1px solid #d5e2e5;padding-top:7px;font-size:13px}details{margin-top:12px}summary{cursor:pointer}#mini{box-shadow:0 3px 15px #10324130}[hidden]{display:none!important}\n  #editor{background:white;border:1px solid #bdcdd5;box-shadow:0 10px 60px #0c202c40;border-radius:18px;width:min(635px,calc(100vw - 30px));padding:17px}\n  #picks{max-height:55vh;overflow:auto;padding:0 5px 0 0}\n  #editor .row{padding:12px 0;border-top:1px solid #dce7ea}\n  .row a{display:inline;padding:0;border:none;font-weight:600;line-height:1.5}\n  .row button{font-size:13px;padding:6px 10px}\n  .row button[aria-pressed=true]{background:#08675c;color:white;border-color:#08675c}\n  #send:disabled{cursor:default;opacity:.55}#send{margin-top:12px}\n  #planner{padding:18px;border:1px solid #c8d8dd;background:white;border-radius:16px;box-shadow:0 12px 55px #102e4340;width:min(670px,calc(100vw - 30px));max-height:88vh;overflow:auto}\n  #answers [aria-pressed=true]{color:white;background:#08675c}\n  #draft{width:100%;font:13px/1.5 monospace;padding:10px;resize:vertical;min-height:110px;border:1px solid #91a6b0;border-radius:9px;color:#112630;background:#f8fbfc}\n  #preview p{white-space:pre-line;background:#eef5f7;border-radius:8px;padding:8px}\n  #issue{font-weight:600}#context{color:#165b56}\n  "
-  ]
- ],
- [
-  "div",
-  {
-   "hidden": "",
-   "id": "planner"
-  },
-  [
-   [
-    "header",
-    {},
-    [
-     "Мои решения ",
-     [
-      "button",
-      {
-       "id": "closePlan"
-      },
-      [
-       "Закрыть"
-      ]
-     ]
-    ]
-   ],
-   [
-    "p",
-    {
-     "id": "context"
-    },
-    []
-   ],
-   [
-    "nav",
-    {
-     "id": "answers"
-    },
-    []
-   ],
-   [
-    "p",
-    {},
-    [
-     "Одна строка на вопрос или оценку. Разделитель — вертикальная черта или табуляция из Excel."
-    ]
-   ],
-   [
-    "textarea",
-    {
-     "id": "draft",
-     "rows": "6",
-     "spellcheck": "false",
-     "aria-label": "Сохранённые решения",
-     "placeholder": "/novelties/123 | Заголовок | Хорошо\n/polls/456 | Заголовок | Вопрос | Ответ"
-    },
-    []
-   ],
-   [
-    "nav",
-    {},
-    [
-     [
-      "button",
-      {
-       "id": "review",
-       "class": "green"
-      },
-      [
-       "Проверить список"
-      ]
-     ],
-     [
-      "button",
-      {
-       "id": "wipe"
-      },
-      [
-       "Очистить черновик"
-      ]
-     ]
-    ]
-   ],
-   [
-    "div",
-    {
-     "id": "preview"
-    },
-    []
-   ],
-   [
-    "p",
-    {
-     "id": "issue",
-     "role": "status"
-    },
-    []
-   ],
-   [
-    "button",
-    {
-     "class": "green",
-     "hidden": "",
-     "id": "go"
-    },
-    [
-     "Отправить решения"
-    ]
-   ]
-  ]
- ],
- [
-  "div",
-  {
-   "hidden": "",
-   "id": "editor"
-  },
-  [
-   [
-    "header",
-    {},
-    [
-     [
-      "strong",
-      {
-       "id": "heading"
-      },
-      []
-     ],
-     [
-      "button",
-      {
-       "id": "cancel"
-      },
-      [
-       "Закрыть"
-      ]
-     ]
-    ]
-   ],
-   [
-    "p",
-    {},
-    [
-     "Выберите оценку у нужных публикаций. Повторное нажатие снимает выбор. Название открывает материал в отдельной вкладке."
-    ]
-   ],
-   [
-    "div",
-    {
-     "id": "picks"
-    },
-    []
-   ],
-   [
-    "button",
-    {
-     "id": "send",
-     "class": "green",
-     "disabled": ""
-    },
-    [
-     "Отправить выбранные"
-    ]
-   ]
-  ]
- ],
- [
-  "button",
-  {
-   "id": "mini",
-   "class": "green"
-  },
-  [
-   "АГ · Маршрут"
-  ]
- ],
- [
-  "section",
-  {
-   "hidden": ""
-  },
-  [
-   [
-    "header",
-    {},
-    [
-     "АГ · Маршрут ",
-     [
-      "small",
-      {},
-      [
-       "0.8"
-      ]
-     ],
-     [
-      "button",
-      {
-       "id": "hide",
-       "aria-label": "Свернуть"
-      },
-      [
-       "−"
-      ]
-     ]
-    ]
-   ],
-   [
-    "p",
-    {
-     "id": "counter"
-    },
-    []
-   ],
-   [
-    "p",
-    {
-     "id": "name"
-    },
-    []
-   ],
-   [
-    "p",
-    {
-     "id": "status",
-     "role": "status"
-    },
-    []
-   ],
-   [
-    "nav",
-    {
-     "id": "controls"
-    },
-    []
-   ],
-   [
-    "p",
-    {
-     "id": "hint"
-    },
-    [
-     "Выбирайте ответ на сайте. Маршрут перейдёт дальше после сообщения об успехе."
-    ]
-   ],
-   [
-    "details",
-    {},
-    [
-     [
-      "summary",
-      {},
-      [
-       "Журнал и диагностика"
-      ]
-     ],
-     [
-      "p",
-      {
-       "id": "diag"
-      },
-      []
-     ],
-     [
-      "button",
-      {
-       "id": "copy"
-      },
-      [
-       "Копировать сводку"
-      ]
-     ],
-     [
-      "div",
-      {
-       "id": "log"
-      },
-      []
-     ]
-    ]
-   ]
-  ]
- ]
-]);
-  document.documentElement.append(host);
-  const el=s=>shadow.querySelector(s),txt=(s,v)=>{if(el(s).textContent!==v)el(s).textContent=v};
-  const expand=()=>{el("#planner").hidden=true;el("#editor").hidden=true;el("section").hidden=false;el("#mini").hidden=true;render()};
-  el("#hide").onclick=()=>{el("section").hidden=true;el("#mini").hidden=false};
-  el("#mini").onclick=expand;
-  let job=saved&&Date.now()-saved.savedAt<86400000?saved:null;
-  let attempt=null,paused=false,busy=false,leaving=false,start=Date.now(),moreAt=0,focused=null;
-  let msg="",diag="",lastButtons="",lastLog="",runningAction=false;
-  const path=()=>location.pathname.replace(/\/$/,"")||"/",current=()=>job?.tasks[0];
-  const matches=task=>{const u=new URL(task.url,origin);return path()===u.pathname&&(!u.search||new URLSearchParams(location.search).get("filters")==="active")};
-  // User chooses the exact rating alongside each publication title.
-  const sourceHere=()=>[C.roots[0],C.roots[2]].find(url=>matches({url}));
-  function pickList(source){
-    if(C.blocked(document)){say("Сначала пройдите проверку сайта.");return}
-    if(!matches({url:source})){
-      openCatalog(source).catch(fail);return;
+    add(shadow,"style",`
+      :host{font:14px/1.45 system-ui,sans-serif;color:#142d37}*{box-sizing:border-box}[hidden]{display:none!important}
+      section{width:min(410px,calc(100vw - 28px));max-height:82vh;overflow:auto;background:white;border:1px solid #aebfc6;border-radius:12px;padding:12px;box-shadow:0 6px 26px #102f3940}
+      header,nav{display:flex;gap:6px;flex-wrap:wrap;align-items:center}header{justify-content:space-between;font-weight:700}
+      p{margin:8px 0;overflow-wrap:anywhere}button,a,textarea,select{font:inherit}button{background:#edf5f5;color:#13453f;border:1px solid #a1b9be;border-radius:7px;padding:4px 8px;cursor:pointer}
+      button:disabled{opacity:.6;cursor:default}
+      :focus-visible{outline:2px solid #9a5c00;outline-offset:2px}textarea{width:100%;min-height:84px;resize:vertical}a{color:#065e58}label{display:block;font-weight:600;margin-top:8px}
+      details{margin-top:8px}summary{cursor:pointer}li{margin:5px 0;overflow-wrap:anywhere}ol{padding-left:22px}small{color:#435760}
+    `);
+    const mini=add(shadow,"button","АГ · Мои решения",{type:"button","aria-expanded":"false","aria-controls":"ag-panel"});
+    const section=add(shadow,"section","",{id:"ag-panel","aria-label":"АГ · Мои решения"});
+    section.hidden=true;
+    const header=add(section,"header","АГ · Мои решения");
+    const button=(parent,label,fn)=>{
+      const b=add(parent,"button",label,{type:"button"});
+      b.onclick=e=>{if(e.isTrusted)return fn()};
+      return b;
+    };
+    button(header,"Свернуть",()=>{section.hidden=true;mini.hidden=false;mini.setAttribute("aria-expanded","false");mini.focus()});
+    const expand=()=>{section.hidden=false;mini.hidden=true;mini.setAttribute("aria-expanded","true")};
+    mini.onclick=e=>{if(e.isTrusted){expand();review.focus()}};
+    const toolbar=add(section,"nav","",{"aria-label":"Основные действия"});
+    const review=button(toolbar,"Предпросмотр",()=>showPreview());
+    const begin=dev?button(toolbar,"Авто-проход",startFixture):
+      add(toolbar,"button","Авто-проход",{type:"button",disabled:"","aria-describedby":"ag-mode"});
+    add(section,"p",dev?"Только синтетические карточки. На активных опросах предпросмотр подберёт ответы; для новинок используйте черновик.":
+      "Авто-проход недоступен на АГ. Предпросмотр ничего не отправляет; участвуйте вручную на сайте.",{id:"ag-mode"});
+    const nav=add(section,"nav","",{"aria-label":"Разделы"});
+    for(const [url,label] of [[dev?"/novelties?filters=active":"/novelties","Новинки"],[dev?"/polls?filters=active":"/polls","Опросы"],...(dev?[]:[["/news","Новости"]])]){
+      add(nav,"a",label,{href:location.origin+url});
     }
-    const read=()=>C.cards(document.querySelector("main"),path()).filter(c=>!c.done&&C.ratingLabels(c.url).length);
-    const items=read();
-    if(!items.length){say("Карточек пока нет. Дождитесь списка и снова откройте оценки.");return}
-    const box=el("#editor"),list=el("#picks"),approve=el("#send"),choices=new Map();
-    box.hidden=false;el("section").hidden=true;el("#mini").hidden=true;
-    el("#cancel").onclick=()=>{box.hidden=true;empty(list);approve.onclick=null;expand()};
-    txt("#heading",source===C.roots[0]?"Городские новинки":"Новости проекта");
-    const update=()=>{approve.disabled=!choices.size;approve.textContent="Отправить выбранные ("+choices.size+")"};
-    empty(list);
-    for(const card of items){
-      const row=document.createElement("div"),a=document.createElement("a"),options=document.createElement("nav");
-      row.className="row";a.href=origin+card.url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=card.title;
-      row.append(a);row.append(options);list.append(row);
-      for(const label of C.ratingLabels(card.url)){
-        const b=document.createElement("button");b.textContent=label;b.setAttribute("aria-pressed","false");
-        b.onclick=e=>{
-          if(!e.isTrusted||runningAction)return;
-          if(choices.get(card.url)?.label===label)choices.delete(card.url);
-          else choices.set(card.url,{title:card.title,label});
-          for(const other of options.children)other.setAttribute("aria-pressed",String(other.textContent===choices.get(card.url)?.label));
-          update();
+    const status=add(section,"p","",{role:"status","aria-atomic":"true"});
+    const say=text=>{status.textContent=text};
+    const manual=add(section,"details");
+    add(manual,"summary","Ручная подготовка плана");
+    add(manual,"label","Черновик этой вкладки",{for:"ag-draft"});
+    const draft=add(manual,"textarea","",{id:"ag-draft",maxlength:"50000","aria-describedby":"ag-format"});
+    draft.value=typeof load.data?.[key]==="string"?load.data[key].slice(0,50000):"";
+    add(manual,"small","Оценка: путь | название | оценка. Опрос: путь | название | вопрос | ответ. Несколько ответов: « +++ ».",{id:"ag-format"});
+    button(manual,"В черновик с карточки",()=>showCurrent());
+    const current=add(manual,"nav","",{"aria-label":"Черновик открытой карточки"});
+    const ruleBox=add(manual,"details");
+    add(ruleBox,"summary","Правила по категориям");
+    add(ruleBox,"label","Категория | оценка (по одному правилу на строку)",{for:"ag-rules"});
+    const rules=add(ruleBox,"textarea","",{id:"ag-rules",maxlength:"10000"});
+    add(ruleBox,"small","Точное название категории. Решение для карточки важнее правила. Без проверенной категории правило не применяется.");
+    const output=add(section,"ol","",{"aria-label":"Результат предпросмотра"});
+    let draftSave=Promise.resolve(),reviewed=null,pollScan=null,pollRevision=0;
+    function cancelPollReview(){
+      pollRevision++;
+      pollScan?.abort();pollScan=null;
+      if(reviewed?.snapshot)reviewed=null;
+    }
+    function invalidate(){cancelPollReview();reviewed=null;output.replaceChildren();if(dev)renderRun()}
+    draft.oninput=()=>{
+      invalidate();
+      const value=draft.value.slice(0,50000);
+      draftSave=draftSave.catch(()=>{}).then(async()=>{
+        if(!(await send({type:"ag8-state",op:"set",key,value}))?.ok)throw Error("STORAGE");
+      }).catch(()=>say("Не удалось сохранить черновик вкладки."));
+    };
+    rules.oninput=invalidate;
+
+    const MARK="fixture-session", RULES="ag9-fixture-v1", RANDOM="synthetic-random", pollRoot=LOOPBACK+"/polls?filters=active";
+    const pollGet=/^\/polls(?:\/[1-9]\d{0,14}|(?:\/group\/[1-9]\d{0,14})?(?:\?filters=active(?:&page=[1-9]\d{0,2})?)?)$/;
+    const pollScope=()=>onPage()&&location.href===pollRoot&&filterSelected()&&!C.blocked(document);
+    async function readPollHtml(url,signal){
+      if(!pollScope()||typeof url!=="string"||!url.startsWith(LOOPBACK+"/")||!pollGet.test(url.slice(LOOPBACK.length))||
+        new URL(url).href!==url)throw Error("url");
+      signal.throwIfAborted();
+      const r=await fetch(url,{method:"GET",credentials:"omit",redirect:"error",cache:"no-store",mode:"same-origin",referrerPolicy:"no-referrer",signal});
+      if(r.status!==200||r.url!==url||r.redirected||!/^text\/html(?:\s*;|$)/i.test(r.headers.get("content-type")||""))throw Error("response");
+      const reader=r.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
+      let size=0,html="";
+      for(;;){
+        const {done,value}=await reader.read();
+        signal.throwIfAborted();
+        if(done)break;
+        if((size+=value.length)>256*1024)throw Error("size");
+        html+=decoder.decode(value,{stream:true});
+      }
+      // Template contents have an inert owner document: never attach or adopt them, even to a detached HTML document.
+      const template=document.createElement("template");
+      template.innerHTML=html+decoder.decode();
+      return {fragment:template.content,url:r.url};
+    }
+    function pollForm({fragment,url},card){
+      if(url!==LOOPBACK+card.url)throw Error("url");
+      const mains=fragment.querySelectorAll("main"),main=mains[0];
+      const headings=fragment.querySelectorAll("h1.poll-banner__title");
+      const open=main?.getAttribute("data-ag9-open"),done=main?.getAttribute("data-ag9-done");
+      if(mains.length!==1||main.getAttribute("data-ag9-session")!==MARK||headings.length!==1||!main.contains(headings[0])||
+        C.clean(headings[0].textContent)!==card.title||!["true","false"].includes(open)||!["true","false"].includes(done)||
+        fragment.querySelectorAll('script[id="ag9-fixture-questions"]').length!==1)throw Error("form");
+      const questions=fixtureQuestions(main);
+      if(!Array.isArray(questions)||!questions.length)throw Error("questions");
+      return {open:open==="true",done:done==="true",questions};
+    }
+    async function scanPolls(){
+      const controller=new AbortController(),{signal}=controller;
+      pollScan=controller;
+      const timer=setTimeout(()=>controller.abort(),30000),seen=new Set();
+      try{
+        if(!pollScope())throw Error("catalog");
+        const live=syntheticMain().innerHTML;
+        const get=url=>{
+          if(seen.has(url)||seen.size>=100)throw Error("traversal");
+          seen.add(url);
+          return readPollHtml(url,signal);
         };
-        options.append(b);
-      }
-    }
-    update();
-    approve.onclick=async e=>{
-      if(!e.isTrusted||!choices.size||runningAction||busy||leaving)return;
-      runningAction=true;approve.disabled=true;
-      try{
-        if(!matches({url:source})||C.blocked(document))throw Error("Проверьте страницу каталога.");
-        const next=C.planRatings(source,read(),choices,Date.now());
-        job=next;box.hidden=true;empty(list);approve.onclick=null;expand();await move();
-      }catch(error){box.hidden=true;fail(error)}finally{runningAction=false}
-    };
-  }
-  async function openCatalog(source){
-    await store.set({[key+":open"]:{source,at:Date.now()}});
-    location.assign(origin+source);
-  }
-  async function openRequested(){
-    const k=key+":open",pending=(await store.get(k))[k];
-    if(!pending)return false;
-    await store.remove(k);
-    if(job?.tasks.length||pending.source!==sourceHere()||Date.now()-pending.at>90000)return false;
-    expand();say("Загружаю список публикаций…");
-    const started=Date.now();
-    const wait=setInterval(()=>{
-      if(current()||C.blocked(document)||pending.source!==sourceHere()||Date.now()-started>45000){
-        clearInterval(wait);if(!current())say("Проверьте каталог. Откройте список оценок после загрузки.");return;
-      }
-      if(C.cards(document.querySelector("main"),path()).length){
-        clearInterval(wait);msg="";pickList(pending.source);
-      }
-    },550);
-    return true;
-  }
-  async function sendChoice(t,data){
-    if(t.reserved){
-      if(data.selectedRating||data.state)return advance("existing","После прерывания на сайте виден результат. Начисление не проверено");
-      if(Date.now()-start<1800)return;
-      return advance("unknown","Предыдущая попытка прервалась. Повтор отключён");
-    }
-    if(Date.now()>job.expires)return advance("skip","Истёк срок запуска");
-    if(Date.now()-start<1200)return;
-    if(data.state||data.selectedRating)return advance("existing","На странице уже есть результат");
-    const probe=C.targetFor(document,path(),t);
-    if(probe.stop)return advance("skip",probe.stop);
-    if(!probe.button){
-      if(Date.now()-start>45000)return advance("closed","Нужная кнопка недоступна");
-      say("Жду кнопку «"+t.choice+"» на этой странице.");return;
-    }
-    // Persist the reservation before one click, so reload cannot replay the choice.
-    t.reserved=true;
-    await save();
-    if(attempt)return;
-    if(C.blocked(document))return halt("Проверка сайта. Проверьте карточку вручную перед продолжением.");
-    const checked=C.targetFor(document,path(),t),now=C.inspect(document,path());
-    if(checked.button!==probe.button||now.selectedRating||now.state||Date.now()>job.expires)return advance("skip","Карточка изменилась до отправки");
-    attempt={at:Date.now(),alerts:now.alerts,local:now.local,question:""};
-    say("Отправляю «"+t.choice+"». Жду подтверждения сайта.");
-    checked.button.click();
-  }
-  // The text box is in the extension's shadow tree. Choosing a draft never touches the form.
-  async function openPlan(){
-    if(current()||leaving)return;
-    const k=key+":draft",draft=el("#draft"),editor=el("#planner"),options=el("#answers");
-    const saved=(await store.get(k))[k]||"";
-    draft.value=saved;editor.hidden=false;el("section").hidden=true;el("#mini").hidden=true;
-    const preview=el("#preview"),run=el("#go"),review=el("#review");
-    let reviewed="",pending=Promise.resolve();
-    function changed(){
-      reviewed="";run.hidden=true;empty(preview);txt("#issue","");
-      const value=draft.value;
-      pending=pending.then(()=>store.set({[k]:value})).catch(()=>txt("#issue","Не удалось сохранить черновик."));
-    }
-    draft.oninput=changed;
-    el("#closePlan").onclick=async()=>{if(runningAction)return;await pending;editor.hidden=true;expand()};
-    el("#wipe").onclick=()=>{draft.value="";changed()};
-    function addRow(fields){
-      if(fields.some(f=>!f||/[|\t\r\n]/.test(f))){txt("#issue","Проверьте название и поля.");return}
-      const existing=draft.value.split(/\r?\n/).filter(Boolean);
-      const n=fields.length-1;
-      const match=existing.findIndex(l=>l.split(/\t|\|/).slice(0,n).map(C.clean).join("|")===fields.slice(0,n).join("|"));
-      const value=fields.join(" | ");
-      if(match>=0)existing[match]=value;else existing.push(value);
-      draft.value=existing.join("\n");changed();txt("#issue","Добавлено в черновик этой вкладки.");
-    }
-    empty(options);
-    const url=path();
-    const button=(label,action)=>{
-      const b=document.createElement("button");b.textContent=label;
-      b.onclick=e=>{if(e.isTrusted&&!runningAction)action()};options.append(b);return b;
-    };
-    if(/^\/polls\/\d+$/.test(url)){
-      const view=C.pollView(document);
-      if(view.question){
-        txt("#context",view.question);
-        const picked=new Set();
-        for(const o of view.options){
-          const b=button(o.label,()=>{
-            if(o.input.type==="radio")picked.clear();
-            if(picked.has(o.label))picked.delete(o.label);else picked.add(o.label);
-            for(const other of options.children)other.setAttribute("aria-pressed",String(picked.has(other.textContent)));
-            if(picked.size)addRow([url,view.title,view.question,[...picked].join(" +++ ")]);
-            else {draft.value=draft.value.split("\n").filter(l=>!l.startsWith([url,view.title,view.question,""].join(" | "))).join("\n");changed()}
-          });b.setAttribute("aria-pressed","false");
+        const collector=C.createFixturePollCollector(),catalog=[];
+        let state=collector.snapshot();
+        while(state.status==="pending"){
+          const {fragment,url}=await get(state.next);
+          state=collector.addPage(fragment,url);
+          if(state.status==="invalid")throw Error(state.error);
+          const html=fragment.querySelector("main").innerHTML;
+          if(url===pollRoot&&html!==live)throw Error("live-catalog");
+          catalog.push([url,html]);
         }
-      }else txt("#context","Откройте вопрос или вставьте готовые строки ниже.");
-    }else{
-      const selector=url.startsWith("/news/")?".news-page__title":".novelty-banner__title";
-      const title=C.clean(C.nodes(document.querySelector("main"),selector)[0]?.innerText);
-      const choices=C.ratingLabels(url);
-      txt("#context",title&&choices.length?title:"Вставьте решения или добавьте их прямо из открытой карточки.");
-      if(title)for(const choice of choices)button(choice,()=>addRow([url,title,choice]));
-    }
-    changed();
-    review.onclick=()=>{
-      try{
-        const tasks=C.parseDraft(draft.value);empty(preview);
-        for(const t of tasks){
-          const p=document.createElement("p");
-          p.textContent=t.title+" · "+t.url+"\n"+(t.choice||t.answers.map((a,i)=>(i+1)+". "+a.question+" → "+a.choices.join(", ")).join("\n"));preview.append(p);
+        const rows=[];
+        for(const card of state.cards){
+          if(!knownText(card.title)||!card.catalog&&!individual.test(card.url))throw Error("card");
+          rows.push({card,form:card.catalog?null:pollForm(await get(LOOPBACK+card.url),card)});
         }
-        reviewed=draft.value;run.hidden=false;run.textContent="Отправить решения ("+tasks.length+")";
-        txt("#issue","Проверьте список. Запуск отправит ответы и оценки на АГ.");
-      }catch(e){run.hidden=true;txt("#issue",e.message)}
-    };
-    run.onclick=async e=>{
-      if(!e.isTrusted||busy||runningAction||current()||leaving||!reviewed||draft.value!==reviewed)return;
-      if(C.blocked(document)){txt("#issue","Сначала завершите проверку на сайте.");return}
-      const tasks=C.parseDraft(reviewed);
-      runningAction=true;run.disabled=true;draft.disabled=true;
+        signal.throwIfAborted();
+        if(!pollScope()||syntheticMain().innerHTML!==live)throw Error("catalog");
+        return JSON.stringify({catalog,rows});
+      }finally{
+        clearTimeout(timer);controller.abort();
+        if(pollScan===controller)pollScan=null;
+      }
+    }
+    // The stand schema has no extra requirements: one listed option satisfies either type.
+    const singleQuestion=q=>q&&Object.keys(q).length===3&&knownText(q.question)&&["radio","checkbox"].includes(q.type)&&
+      Array.isArray(q.options)&&q.options.length>0&&q.options.length<=50&&q.options.every(knownText)&&new Set(q.options).size===q.options.length;
+    async function previewPolls(){
+      if(!pollScope())return say("Откройте каталог стенда с подтверждённым фильтром «Открытые».");
+      say("Читаем каталог, группы и формы стенда…");
+      const g=generation,revision=pollRevision;
       try{
-        await pending;
-        job={tasks,entries:[],running:false,prepared:true,expires:Date.now()+3600000,seen:tasks.map(t=>t.url)};
-        await save();await store.remove(k);job.running=true;
-        editor.hidden=true;expand();await move();
-      }catch(err){fail(err)}finally{runningAction=false;run.disabled=false;draft.disabled=false}
+        const snapshot=await scanPolls();
+        if(revision!==pollRevision||!same(g,pollRoot))return;
+        const tasks=[];
+        for(const {card,form} of JSON.parse(snapshot).rows){
+          const li=add(output,"li");
+          add(li,"a",card.title,{href:LOOPBACK+card.url});
+          let reason;
+          if(card.catalog)reason="Группа, не отдельная карточка";
+          else if(card.done||form.done)reason="Уже пройден";
+          else if(!card.open||!form.open)reason="Закрыт";
+          else if(form.questions.length>20||!form.questions.every(singleQuestion)||
+            new Set(form.questions.map(q=>q.question)).size!==form.questions.length)reason="Пропущен: нет доказанного одиночного ответа на каждый вопрос";
+          else{
+            const answers=form.questions.map(({question,options})=>({question,choices:[options[Math.floor(Math.random()*options.length)]]}));
+            const questions=form.questions.map(({question,type,options})=>({question,type,options}));
+            tasks.push({url:card.url,title:card.title,answers,questions});
+            reason=answers.map(a=>a.question+" → "+a.choices[0]).join("; ");
+          }
+          add(li,"span"," · "+reason);
+        }
+        say(tasks.length>50?"В стендовой очереди не более 50 карточек. Запуск недоступен.":
+          tasks.length?"План стенда зафиксирован. Ничего не отправлено.":"Нет поддержанных открытых опросов. Ничего не отправлено.");
+        if(tasks.length&&tasks.length<=50)reviewed=Object.freeze({snapshot,tasks:JSON.stringify(tasks)});
+      }catch{
+        if(revision===pollRevision&&same(g,pollRoot))say("Каталог или формы не подтверждены. Выполните предпросмотр заново.");
+      }finally{renderRun()}
+    }
+    const syntheticMain=()=>{
+      if(!fixture())return null;
+      const main=C.nodes(document,"main");
+      return main.length===1&&main[0].getAttribute("data-ag9-session")===MARK?main[0]:null;
     };
-  }
-  let step=null;
-  async function applyPlan(t,data){
-    if(t.reserved&&!step){
-      if(data.state&&!data.incomplete)return advance("existing","После обновления сайт показывает результат");
-      if(Date.now()-start<1800)return;
-      return advance("unknown","Шаг был прерван. Повтор отключён");
+    // Core intentionally only accepts site evidence. Adapt the location for marked local HTML only.
+    const syntheticDoc={get location(){return {origin:SITE,pathname:path()}},
+      querySelector:s=>document.querySelector(s),querySelectorAll:s=>document.querySelectorAll(s)};
+    const inspect=()=>C.inspect(dev?syntheticDoc:document,path());
+    function filterSelected(){
+      if(!dev)return C.catalogFilter(document,path());
+      if(!syntheticMain())return false;
+      if(path()==="/novelties")return C.catalogFilter(syntheticDoc,path());
+      if(path()!=="/polls")return false;
+      const controls=C.nodes(syntheticMain(),'[role="checkbox"],[role="radio"],button').filter(e=>
+        C.clean(e.getAttribute("aria-label")??e.innerText)==="Открытые"&&!e.closest('a,[hidden],[aria-hidden="true"]'));
+      return controls.length===1&&controls[0].getAttribute("aria-checked")==="true"&&
+        ["aria-selected","aria-pressed"].every(a=>[null,"true"].includes(controls[0].getAttribute(a)));
     }
-    if(Date.now()>job.expires)return advance("skip","Истёк срок запуска");
-    if(!step)step={i:0,clicked:[],submitted:false,since:Date.now()};
-    if(Date.now()-start<1200)return;
-    const action=C.decidePoll(document,path(),t,step);
-    if(action.pause)return halt(action.pause);
-    if(action.stop)return advance(t.reserved?"unknown":"skip",action.stop);
-    if(action.next){
-      step={i:step.i+1,clicked:[],submitted:false,since:Date.now()};
-      attempt=null;say("Открыт следующий вопрос.");return;
+    function cards(){
+      if(!dev){
+        if(!["/novelties","/polls","/news"].includes(path()))return [];
+        // Catalog recognition is independent of filter proof and never verifies individual cards.
+        return C.cards(document.querySelector("main"),path()).map(({open,category,...card})=>card);
+      }
+      if(!filterSelected()||!["/novelties","/polls"].includes(path()))return [];
+      return C.nodes(syntheticMain(),'a[data-ag9-open][href]').flatMap(a=>{
+        const u=new URL(a.href,LOOPBACK),open=a.getAttribute("data-ag9-open"),headings=C.nodes(a,"h3");
+        const title=headings.length===1?C.clean(headings[0].innerText):"";
+        if(u.origin!==LOOPBACK||u.href!==LOOPBACK+u.pathname||!individual.test(u.pathname)||!u.pathname.startsWith(path()+"/")||!knownText(title))return [];
+        const category=a.getAttribute("data-ag9-category");
+        return [{url:u.pathname,title,open:open==="true"?true:open==="false"?false:undefined,category:knownText(category)?category:undefined}];
+      });
     }
-    if(action.known){step.clicked.push(action.known);return}
-    if(!action.target){
-      if(Date.now()-step.since>(t.reserved?18000:45000))return advance(t.reserved?"unknown":"closed","Нет доступного действия или подтверждения");
-      say("Вопрос "+(step.i+1)+" из "+t.answers.length+" · жду ответа сайта.");return;
+    function categoryRules(){
+      const seen=new Set();
+      return rules.value.split(/\r?\n/).flatMap((line,i)=>{
+        if(!line.trim())return [];
+        const [category,label,...rest]=line.split("|").map(s=>s.trim());
+        if(rest.length||!knownText(category)||!C.ratingLabels("/novelties/1").includes(label)||seen.has(category))
+          throw Error("Проверьте правило категории в строке "+(i+1)+".");
+        seen.add(category);
+        return [{category,label}];
+      });
     }
-    if(!t.reserved){t.reserved=true;await save()}
-    if(!job.running||!matches(t)||C.blocked(document))return halt("Проверьте текущую страницу.");
-    const checked=C.decidePoll(document,path(),t,step);
-    if(checked.pause)return halt(checked.pause);
-    if(checked.target!==action.target||action.label!==checked.label||action.submit!==checked.submit)return advance("unknown","Форма изменилась во время проверки");
-    if(!attempt)attempt={at:Date.now(),alerts:data.alerts,local:data.local,question:data.question};
-    if(action.submit)step.submitted=true;else step.clicked.push(action.label);
-    step.since=Date.now();
-    say("Вопрос "+(step.i+1)+" из "+t.answers.length+" · "+(action.submit?"ожидаю подтверждения":"применяю сохранённый ответ"));
-    checked.target.click();
-  }
-  const labels={confirmed:"Подтверждено сайтом",existing:"Уже было отмечено",skip:"Пропущено",unknown:"Нет подтверждения",error:"Ошибка",closed:"Недоступно"};
-  const summary=()=>{
-    const all=job?.entries||[],count=s=>all.filter(x=>x.state===s).length;
-    const earned=all.reduce((n,r)=>n+(r.state==="confirmed"&&r.amount||0),0);
-    return "Подтверждено "+count("confirmed")+" · ранее "+count("existing")+" · прочее "+(all.length-count("confirmed")-count("existing"))+" · явно начислено "+(earned?"+"+earned+" Б":"нет данных");
-  };
-  const logLine=e=>e.url+" · "+labels[e.state]+(e.amount&&e.state==="confirmed"?" +"+e.amount+" Б":"")+(e.reason?" · "+e.reason:"");
-  const say=s=>{msg=s;render()};
-  const save=async()=>{job.savedAt=Date.now();await store.set({[key]:job})};
-  function render(){
-    const t=current(),live=job?.running&&t;
-    txt("#hint",job?.source||job?.prepared?"В журнале отдельно показаны подтверждения и начисления. Для остановки нажмите «Пауза».":"В ручном маршруте отвечайте на сайте. Для отправки готовых ответов используйте «Мои решения».");
-    txt("#counter",job?summary():"Одна вкладка · данные хранятся в Chrome");
-    txt("#name",t?[t.title,t.choice||({"novelties":"Городские новинки","news":"Новости","polls":"Голосования"}[t.url.split(/[/?]/)[1]]||"Каталог"),t.points?"предложено +"+t.points+" Б":"",t.deadline].filter(Boolean).join(" · "):job?"Маршрут завершён":"Мои решения");
-    txt("#status",msg||(live?"Открываю страницу…":t?"Маршрут на паузе.":job?"Результаты сохранены в журнале.":"В «Моих решениях» можно сохранить ответ на текущий вопрос или вставить таблицу."));
-    txt("#diag",diag||"Текущая страница "+path());
-    txt("#mini",live?"АГ · "+(t.catalog?"Список":attempt?"Проверка":"Маршрут"):"АГ · Маршрут");
-    const signature=[!!live,!!t,t?.url,paused,!!job?.archive,!!attempt].join("|");
-    if(signature!==lastButtons){
-      lastButtons=signature;
-      const bar=el("#controls");empty(bar);
-      const add=(name,action,primary=false)=>{
-        const b=document.createElement("button");b.textContent=name;if(primary)b.className="green";
-        b.onclick=async()=>{if(runningAction||leaving||busy)return;runningAction=true;
-          try{await action()}catch(e){fail(e)}finally{runningAction=false}};
-        bar.append(b);
-      };
-      if(live){
-        if(!t.catalog)add("К вопросу / оценке",()=>focus(C.inspect(document,path()).focus),true);
-        add("Дальше →",()=>advance(attempt?"unknown":"skip",attempt?"Переход без подтверждения":"По кнопке пользователя"));
-        add("Пауза",()=>halt("Остановлено. Текущая карточка сохранена."));
-      }else{
-        if(t)add("Продолжить",async()=>{if(C.blocked(document)){say("Завершите проверку на сайте.");return}job.running=true;await move()},true);
-        if(!t&&job?.archive)add("Ещё новости",async()=>{job.tasks.push(job.archive);job.archive=null;job.running=true;await move()},true);
-        if(!t){
-          add("Мои решения",()=>openPlan(),true);
-          add("Оценки новинок",()=>pickList(C.roots[0]),true);
-          add("Оценки новостей",()=>pickList(C.roots[2]),true);
-          add("Начать маршрут",()=>begin());add("Новинки",()=>begin(C.roots[0]));add("Опросы",()=>begin(C.roots[1]));add("Новости",()=>begin(C.roots[2]));}
-        else add("Пропустить",async()=>{if(C.blocked(document))return;job.running=true;await advance("skip","По кнопке пользователя")});
-        if(!t&&C.paths.test(path())&&!path().includes("group"))add("С этой карточки",async()=>{
-          job=C.fresh();job.tasks.unshift({url:path(),title:"Текущая карточка"});job.seen.push(path());await move();
+    const reasons={"open-unverified":"Открытость не проверена","not-open":"Закрыта","no-decision":"Нет решения",
+      "exact-decision":"Точное решение","category-rule":"Правило категории","title-mismatch":"Название не совпало",
+      "already-done":"Уже выполнено или закрыто","group":"Группа, не отдельная карточка","duplicate-card":"Повтор карточки"};
+    function plan(){
+      const decisions=draft.value.trim()?C.parseDraft(draft.value):[];
+      const listed=cards();
+      // A draft not present on the current catalog is readable, but does not establish availability.
+      const extras=decisions.filter(t=>!listed.some(c=>c.url===t.url)).map(({url,title})=>({url,title}));
+      const page=!dev&&C.paths.test(path())?inspect().page:null;
+      if(page&&!listed.some(c=>c.url===page.path)&&!extras.some(c=>c.url===page.path))
+        extras.push({url:page.path,title:page.title});
+      const rows=C.previewPlan([...listed,...extras],decisions,categoryRules());
+      return {rows,decisions};
+    }
+    function showPreview(){
+      if(fixture()&&path()==="/polls"){
+        if(pending||stopping||active())return;
+        invalidate();
+        return previewPolls();
+      }
+      invalidate();
+      try{
+        if(C.blocked(document))return say("Сначала пройдите проверку на сайте вручную.");
+        const {rows,decisions}=plan();
+        const catalog=["/novelties","/polls","/news"].includes(path());
+        say(dev?(catalog&&!filterSelected()?"На стенде выберите фильтр «Открытые». Ничего не отправлено.":"Предпросмотр стенда. Ничего не отправлено."):catalog?
+          (filterSelected()?"Фильтр «Открытые» выбран. Открытость и категории отдельных карточек не проверены.":
+            "Выбранный фильтр «Открытые» не подтверждён. Параметр адреса не является подтверждением."):
+          "Предпросмотр без отправки. Доступность проверяйте на карточке вручную.");
+        for(const row of rows){
+          const li=add(output,"li");
+          add(li,"a",row.title,{href:location.origin+row.url});
+          const decision=decisions.find(t=>t.url===row.url&&t.title===row.title);
+          const value=row.choice??decision?.choice??(row.answers??decision?.answers)?.map(a=>a.question+" → "+a.choices.join(", ")).join("; ");
+          const unverified=!dev&&catalog&&row.reason==="already-done"?" · "+reasons["open-unverified"]:"";
+          add(li,"span"," · "+(reasons[row.reason]||"Пропущено: несоответствие")+unverified+(value?" · Черновик: "+value:""));
+        }
+        if(!rows.length)add(output,"li",!dev&&catalog?"Нет распознанных карточек или строк черновика.":"Нет видимых карточек или строк черновика.");
+        const tasks=rows.filter(r=>r.state==="validated"&&individual.test(r.url)).map(({url,title,choice,answers})=>
+          choice?{url,title,choice}:{url,title,answers});
+        if(dev&&tasks.length&&tasks.length<=50)reviewed=JSON.stringify(tasks);
+        else if(dev&&tasks.length>50)say("Сократите план стенда до 50 карточек.");
+      }catch(e){say(/^Строка \d+\.|^Проверьте правило категории/.test(e?.message)?e.message:"Не удалось прочитать черновик или каталог.")}
+      if(dev)renderRun();
+    }
+    function showCurrent(){
+      current.replaceChildren();
+      if(C.blocked(document)||!C.paths.test(path())||(dev&&!syntheticMain()))return say("Откройте отдельную карточку.");
+      const here=path(),page=inspect().page;
+      if(!page)return say("Не удалось однозначно определить заголовок и форму карточки.");
+      const poll=here.startsWith("/polls/")?C.pollView(document):null;
+      const labels=poll?poll.options?.map(o=>o.label):C.ratingLabels(here);
+      if(!labels?.length)return say("На карточке нет доступных полей для черновика.");
+      const pick=add(current,"select","",{"aria-label":poll?poll.question:"Оценка для черновика"});
+      if(poll&&poll.options.every(o=>o.input.type==="checkbox"))pick.multiple=true;
+      else add(pick,"option","Выберите решение",{value:""});
+      for(const label of new Set(labels))add(pick,"option",label,{value:label});
+      add(current,"small",poll?.question||page.title);
+      button(current,"Добавить",()=>{
+        const now=inspect().page,values=[...pick.selectedOptions].map(o=>o.value);
+        if(path()!==here||now?.surface!==page.surface||now?.title!==page.title||C.blocked(document)||
+          poll&&C.pollView(document).question!==poll.question)return say("Карточка изменилась. Откройте её поля заново.");
+        const fields=[here,page.title,...(poll?[poll.question]:[]),values.join(" +++ ")];
+        if(!values.length||fields.some(s=>!s||/[|\t\r\n]/.test(s)))return say("Проверьте поля и выберите решение.");
+        const lines=draft.value.split(/\r?\n/).filter(Boolean).filter(l=>{
+          const [url,,q]=l.split(/[|\t]/).map(C.clean);
+          return url.replace(SITE+"/","/").replace(/\/$/,"")!==here||(poll&&q!==poll.question);
         });
-        if(t)add("Завершить маршрут",async()=>{job.tasks=[];job.running=false;delete job.source;await move()});
-      }
-      if(t&&/^викторина(?:[\s«:]|$)/iu.test(t.title||"")){
-        const a=document.createElement("a");a.textContent="Поиск по названию";a.href="https://yandex.ru/search/?text="+encodeURIComponent(t.title);a.target="_blank";a.rel="noopener noreferrer";bar.append(a);
-      }
+        const value=[...lines,fields.join(" | ")].join("\n");
+        if(value.length>50000)return say("Черновик слишком большой.");
+        draft.value=value;draft.oninput();say("Решение добавлено только в черновик.");
+      });
     }
-    const fingerprint=job?.entries.length+":"+job?.entries.slice(-1)[0]?.url;
-    if(fingerprint!==lastLog){
-      lastLog=fingerprint;empty(el("#log"));
-      for(const entry of [...(job?.entries||[])].reverse()){
-        const p=document.createElement("p");p.textContent=(entry.title||"Раздел")+(entry.choice?" · "+entry.choice:"")+" · "+logLine(entry);el("#log").append(p);
-      }
-    }
-  }
-  el("#copy").onclick=async()=>{
-    const report=["АГ 0.8",summary(),diag,msg,...(job?.entries||[]).map(logLine)].join("\n");
-    try{await navigator.clipboard.writeText(report);txt("#copy","Скопировано")}catch{txt("#diag",report)}
-  };
-  function fail(e){if(job)job.running=false;leaving=false;say("Работа приостановлена. "+String(e.message||e).slice(0,130));expand()}
-  function focus(node){if(node){focused=node;node.scrollIntoView({block:"center",behavior:"instant"})}}
-  async function halt(message){
-    job.running=false;job.pauseMessage=message;paused=true;await save();say(message);expand();
-  }
-  async function begin(root){job=C.fresh(root);await move()}
-  async function move(){
-    step=null;attempt=null;paused=false;focused=null;start=Date.now();moreAt=0;moreAtCount=0;msg="";diag="";lastButtons="";
-    const t=current();
-    delete job.pauseMessage;
-    if(!t)job.running=false;
-    await save();render();
-    if(!t){
-      if(job.prepared)el("details").open=true;
-      if(job.source&&!matches({url:job.source})&&!C.blocked(document)){
-        job.returned=true;await save();leaving=true;location.assign(origin+job.source);return;
-      }
-      expand();return;
-    }
-    if(C.blocked(document))return halt("Проверка сайта. Завершите её вручную и нажмите «Продолжить».");
-    if(!matches(t)){
-      const u=new URL(t.url,origin);
-      if(u.origin!==origin||!(C.paths.test(u.pathname)||C.roots.includes(t.url)))throw Error("Неизвестный адрес карточки");
-      leaving=true;location.assign(u.href);
-    }
-  }
-  async function advance(state,reason,amount){
-    if(!current())return;
-    delete current().answers;
-    C.finish(job,state,reason,amount);
-    await move();
-  }
-  function onAction(e){
-    const t=current();
-    if(!e.isTrusted||!job?.running||!t||t.catalog||!matches(t)||leaving||!e.target.closest)return;
-    const target=e.target.closest("button,label,input,ag-poll-variant,[role=radio],[role=checkbox]");
-    if(!target||!target.closest("main")||target.closest("a,.swiper-container"))return;
-    const isVote=path().startsWith("/polls/");
-    if(isVote){
-      if(!target.closest("ag-poll-process,ag-poll-item-page .poll-page__content"))return;
-      if(target.tagName==="BUTTON"&&!/^(завершить|проголосовать|далее|ответить|следующий вопрос|отправить ответ|отправить)$/i.test(C.clean(target.innerText)))return;
-    }else if(!target.closest(C.scope(path())))return;
-    const data=C.inspect(document,path());
-    if(t.answers){t.reserved=true;halt("Ручное действие во время обработки. Проверьте результат.").catch(fail);return}
-    if(t.choice){t.reserved=true;save().catch(fail)}
-    if(attempt&&Date.now()-attempt.at<200)return;
-    attempt={at:Date.now(),alerts:data.alerts,local:data.local,question:data.question};
-    say("Выбор замечен. Жду сообщения сайта.");
-  }
 
-  function catalog(t){
-    const m=document.querySelector("main"),cards=C.cards(m,path());
-    const more=C.nodes(m,"button").find(b=>/^(?:Больше|Показать ещ[её]|Загрузить ещ[её])(?: (?:голосований|новостей|новинок))?$/i.test(C.clean(b.innerText)));
-    const offset=t.offset||0;
-    diag=path()+" · карточек "+cards.length+" · ранее просмотрено "+offset;
-    if(cards.length>offset||cards.length&&offset&&cards.some(c=>!job.seen.includes(c.url))&&!more){
-      if(Date.now()-start<750)return;
-      C.collect(job,cards,!!more);
-      return move();
+    // Everything below that can write to a card is behind both the build and origin gates.
+    const active=()=>["running","paused"].includes(run?.state);
+    const task=()=>run?.tasks[run.index];
+    const q=async(op,fields={})=>{
+      if(!fixture())throw Error("execute-disabled");
+      const r=await send({type:"ag9-queue",op,runId:run?.runId,rev:run?.rev,...fields});
+      if(r?.ok){run=r.run;renderRun()}
+      return r;
+    };
+    const verified={sessionMark:MARK,rulesVersion:RULES,revalidated:true};
+    const onPage=()=>fixture()&&document.visibilityState==="visible"&&!detached&&!leaving&&!!chrome.runtime.id;
+    const here=t=>!!t&&individual.test(t.url)&&location.href===LOOPBACK+t.url;
+    const same=(g,url)=>g===generation&&onPage()&&location.href===url;
+    function startFixture(){
+      return work(async(g,url)=>{
+        const expected=reviewed;
+        if(expected?.snapshot){
+          reviewed=null;
+          if(active()||!same(g,url))return;
+          starting=true;renderRun();
+          const revision=pollRevision;
+          try{
+            say("Сверяем каталог и формы с предпросмотром…");
+            const fresh=await scanPolls();
+            if(revision!==pollRevision||!same(g,url)||fresh!==expected.snapshot)throw Error("changed");
+            await executePlan(expected.tasks,g,url,RANDOM);
+          }catch{say("План изменился или сверка прервана. Выполните предпросмотр заново.")}
+          finally{starting=false}
+          return;
+        }
+        if(!expected||path()==="/polls"||active()||!syntheticMain()||C.blocked(document))return;
+        showPreview();
+        if(expected!==reviewed||!same(g,url)){
+          reviewed=null;
+          return say("План изменился. Проверьте предпросмотр заново.");
+        }
+        starting=true;renderRun();
+        try{await executePlan(expected,g,url)}finally{starting=false}
+      });
     }
-    if(moreAt&&cards.length>moreAtCount){moreAt=0;start=Date.now()}
-    if(cards.length&&more&&!more.disabled&&!moreAt&&Date.now()-start>=800){
-      moreAtCount=cards.length;moreAt=Date.now();more.click();return;
+    async function executePlan(tasks,g,url,planKind){
+      const r=await q("start",{mode:"execute",...verified,tasks:JSON.parse(tasks),...(planKind?{planKind}:{})});
+      if(r?.ok)await drive(g,url);
+      else queueError(r);
     }
-    if(cards.length&&!more&&cards.length<=offset&&Date.now()-start>3500){
-      C.collect(job,cards,false);return move();
+    let queue,resume,pause,stop,progress;
+    if(dev){
+      queue=add(section,"nav","",{"aria-label":"Очередь стенда"});
+      resume=button(queue,"Продолжить",()=>work(async(g,url)=>{
+        const r=await q("read"),t=task();
+        if(!r?.ok||!same(g,url)||run.state!=="paused"||run.rulesVersion!==RULES||!here(t))
+          return say("Для продолжения откройте текущую карточку по ссылке очереди.");
+        const first=look(t,{i:0,clicked:[],submitted:false});
+        if(!first?.target&&!first?.done)return say("Путь, заголовок, вопрос или действие не подтверждены.");
+        if((await q("resume",verified))?.ok)await drive(g,url);
+        else say("Не удалось возобновить очередь. Обновите состояние панели.");
+      }));
+      pause=button(queue,"Пауза",()=>interrupt("pause"));
+      stop=button(queue,"Остановить",()=>interrupt("stop"));
+      progress=add(section,"p","",{role:"status","aria-atomic":"true"});
+      renderRun();
+      const cancel=()=>{generation++;cancelPollReview();renderRun()};
+      window.addEventListener("pagehide",()=>{detached=true;cancel()});
+      window.addEventListener("pageshow",e=>{if(e.persisted){detached=leaving=false;work(()=>q("read"))}});
+      window.addEventListener("popstate",()=>{cancel();if(active()||pending)interrupt("pause")});
+      window.addEventListener("hashchange",()=>{cancel();if(active()||pending)interrupt("pause")});
+      // Navigation API covers same-document pushState/replaceState; the URL check is also made before each write.
+      globalThis.navigation?.addEventListener("currententrychange",()=>{cancel();if(active()||pending)interrupt("pause")});
+      document.addEventListener("visibilitychange",()=>{
+        if(document.visibilityState==="visible")return;
+        // The approved handoff survives either ordering of hidden and pagehide, but local work cannot.
+        if(leaving)cancel();
+        else if(active()||pending)return interrupt("pause");
+        else cancel();
+      });
+      document.addEventListener("click",e=>{
+        if(e.isTrusted&&!e.composedPath().includes(host)&&active()&&run.state==="running")interrupt("pause");
+      },true);
     }
-    if(Date.now()-start>45000)return halt("Список не загрузился за 45 секунд. Проверьте вкладку или пропустите раздел.");
-    say("Читаю список… "+cards.length+" карточек.");
-  }
-  let moreAtCount=0;
-  async function tick(){
-    const t=current();if(busy||leaving||!job?.running||!t||runningAction)return;
-    busy=true;
-    try{
-      if(C.blocked(document))return await halt("Проверка сайта. Завершите её и нажмите «Продолжить».");
-      if(!matches(t))return await halt("Открыта другая страница. Можно вернуться к маршруту.");
-      if((t.answers||t.choice||t.catalog)&&Date.now()-start>6000&&!attempt&&!t.reserved&&C.networkFailure(document)){
-        if(t.recovered)return await halt("Ошибка сети повторилась. Очередь сохранена.");
-        t.recovered=true;await save();
-        if(C.blocked(document)||!C.networkFailure(document)||!matches(t)||t.reserved||attempt||!job.running)return;
-        leaving=true;location.reload();return;
+    function renderRun(){
+      if(!progress)return;
+      begin.disabled=!reviewed||active()||!!pending||stopping||
+        (reviewed.snapshot?!onPage()||location.href!==pollRoot:path()==="/polls");
+      queue.hidden=!active()&&!starting;
+      resume.hidden=run?.state!=="paused";
+      resume.disabled=resume.hidden||!!pending||stopping;
+      pause.hidden=run?.state!=="running"&&!starting&&!(active()&&pending);
+      pause.disabled=(!pending&&run?.state!=="running")||stopping;
+      stop.disabled=(!pending&&!active())||stopping;
+      const states={running:"В работе",paused:"Пауза",complete:"Завершено",stopped:"Остановлено",expired:"Срок истёк"};
+      const labels={validated:"Проверено",skipped:"Пропущено",blocked:"Не проверено",confirmed:"Подтверждено стендом",unknown:"Не подтверждено; без повтора",error:"Ошибка; без повтора","already-done":"Уже выполнено"};
+      progress.replaceChildren();
+      if(!run)return;
+      add(progress,"span",(states[run.state]||"Нет очереди")+" · "+run.index+"/"+run.tasks.length+
+        (run.results.length?" · "+labels[run.results.at(-1)]:""));
+      const t=task();
+      if(active()&&t&&individual.test(t.url))add(progress,"a"," · Открыть текущую карточку",{href:LOOPBACK+t.url});
+    }
+    function queueError(r){
+      say(r?.code==="busy"?"Очередь уже занята. Вернитесь в её вкладку.":"Очередь не подтвердила шаг. Проверьте состояние; запись не повторяется.");
+    }
+    function work(fn){
+      if(pending||stopping||!fixture())return;
+      const g=generation,url=location.href;
+      pending=Promise.resolve().then(()=>fn(g,url)).catch(()=>{
+        say("Шаг прерван. Повтор отключён; поставьте очередь на паузу перед продолжением.");
+      }).finally(()=>{pending=null;renderRun()});
+      renderRun();
+      return pending;
+    }
+    async function interrupt(op){
+      generation++; // synchronous, even when reserve/attach/finish is still in flight
+      cancelPollReview();
+      if(stopping||!fixture())return;
+      stopping=true;renderRun();
+      try{
+        const wait=pending;
+        // Send the first cancellation immediately (W1 also cancels a matching in-flight check).
+        const first=active()?q(op).catch(()=>null):null;
+        await wait;
+        if((await first)?.ok)return;
+        if((await q("read"))?.ok&&active()&&!(await q(op))?.ok)queueError();
+      }catch{say(safeError())}finally{stopping=false;renderRun()}
+    }
+    function fixtureQuestions(root){
+      const scripts=root.querySelectorAll('script#ag9-fixture-questions[type="application/json"]');
+      if(scripts.length!==1||scripts[0].textContent.length>100000)return null;
+      try{return JSON.parse(scripts[0].textContent)}catch{return null}
+    }
+    function pollMetadata(t,main,random){
+      const questions=fixtureQuestions(random?main:document);
+      if(!Array.isArray(questions)||questions.length!==t.answers.length)return null;
+      if(random){
+        if(document.querySelectorAll('script[id="ag9-fixture-questions"]').length!==1||
+          !Array.isArray(t.questions)||!questions.every(singleQuestion))return null;
+        const observed=questions.map(({question,type,options})=>({question,type,options}));
+        return observed.length===t.questions.length&&observed.every(({question,type,options},i)=>{
+          const planned=t.questions[i];
+          return question===planned?.question&&type===planned.type&&Array.isArray(planned.options)&&
+            options.length===planned.options.length&&options.every((label,j)=>label===planned.options[j]);
+        })?observed:null;
       }
-      if(job.expires&&Date.now()>job.expires&&!attempt&&!t.reserved){
-        while(current()){delete current().answers; C.finish(job,"skip","Прошёл час с начала запуска")}
-        await move();return;
+      return questions.every((q,i)=>q?.question===t.answers[i].question&&["radio","checkbox"].includes(q.type)&&
+        Array.isArray(q.options)&&q.options.length>0&&q.options.length<=50&&q.options.every(knownText)&&
+        new Set(q.options).size===q.options.length&&(q.type==="checkbox"||t.answers[i].choices.length===1)&&
+        t.answers[i].choices.every(choice=>q.options.includes(choice)))?questions:null;
+    }
+    function look(t,step){
+      const main=syntheticMain();
+      if(!here(t)||main?.getAttribute("data-ag9-open")!=="true"||C.blocked(document)||
+        C.nodes(document,'[role="dialog"],[aria-modal="true"],.cdk-overlay-backdrop').length)return null;
+      const data=inspect(),page=data.page;
+      if(page?.path!==t.url||page.title!==t.title||!page.surface.isConnected)return null;
+      const random=run.planKind===RANDOM;
+      const questions=random&&!t.choice&&pollMetadata(t,main,true);
+      if(random&&!questions)return null;
+      if(page.terminal||t.choice&&page.ratings.some(r=>r.prior))return {data,done:true};
+      let action,kind;
+      if(t.choice){
+        if(page.ratings.filter(r=>r.label===t.choice&&r.enabled).length!==1)return null;
+        action={target:C.targetFor(document,path(),t).button,label:t.choice};kind="rating";
+      }else{
+        const metadata=questions||pollMetadata(t,main,false),view=C.pollView(document);
+        if(!metadata||view.title!==t.title||view.total!==t.answers.length)return null;
+        action=C.decidePoll(document,path(),t,step);
+        const declared=metadata[step.i+(action.next?1:0)];
+        if(data.question!==declared?.question||view.question!==declared.question||
+          view.options.length!==declared.options.length||view.options.some((o,i)=>o.input.type!==declared.type||
+            (random?o.label!==declared.options[i]:!declared.options.includes(o.label)))||
+          new Set(view.options.map(o=>o.label)).size!==view.options.length||
+          action.pause||action.stop||action.known)return null;
+        if(action.next)return {data,next:true};
+        kind=action.submit?"submit":"option";
       }
-      if(t.catalog){await catalog(t);return}
-      const data=C.inspect(document,path());
-      diag=path()+" · "+(data.progress||(path().startsWith("/polls/")?(data.available?"вопрос найден":"нет вопроса"):"оценки "+(data.labels.join(", ")||"не видны")))+" · "+(attempt?"было нажатие":"ожидание")+" · сообщений "+data.alerts.length;
-      const v=C.verdict(data,attempt);
-      if(v?.state==="error")return await halt("Сайт показал ошибку или запрос подтверждения. Проверьте карточку.");
-      if(attempt&&(!t.answers||step?.i===t.answers.length-1&&step.clicked.length===t.answers[step.i].choices.length)&&v?.state==="confirmed"&&(!attempt.proof||v.amount))attempt.proof=v;
-      if(attempt?.proof&&!data.incomplete&&Date.now()-attempt.at>1150){
-        const proof=attempt.proof;
-        return await advance(proof.state,proof.reason,proof.amount);
+      const e=action.target;
+      if(e&&e.getAttribute("data-ag9-action")===kind&&e.isConnected&&!e.form&&page.surface.contains(e)&&
+        !e.matches(':disabled,[aria-disabled="true"],[hidden],[aria-hidden="true"]')&&
+        !e.closest('a,form,[inert],[hidden],[aria-hidden="true"]')&&
+        getComputedStyle(e).opacity!=="0"&&e.checkVisibility?.({opacityProperty:true,visibilityProperty:true})!==false&&
+        (kind==="option"?e.tagName==="INPUT"&&["checkbox","radio"].includes(e.type):e.tagName==="BUTTON"&&e.type!=="reset"))
+        return {data,...action,...(random?{questions}:{})};
+      return null;
+    }
+    async function drive(g,url){
+      while(same(g,url)&&run?.state==="running"&&run.mode==="execute"&&run.rulesVersion===RULES){
+        const t=task();
+        if(!t||!individual.test(t.url)||!syntheticMain())return;
+        if(!here(t)){
+          if(path()===t.url)return say("Откройте точный адрес карточки без параметров.");
+          const r=await q("navigate");
+          if(r?.ok&&same(g,url)&&!C.blocked(document)&&syntheticMain()&&run.navigation?.path===t.url&&Date.now()<run.navigation.expiresAt){
+            leaving=true;
+            try{location.assign(LOOPBACK+t.url);return}catch{leaving=false}
+          }
+          if(same(g,url)){queueError(r);if(active())await q("pause")}
+          return;
+        }
+        const result=await exercise(t,g,url);
+        if(!result?.ok){if(same(g,url)){queueError(result);if(active())await q("pause")}return}
       }
-      if(!t.reserved&&v&&Date.now()-start>950){
-        if(!attempt&&v.state==="existing")return await advance(v.state,v.reason);
-
+    }
+    const delay=()=>new Promise(resolve=>setTimeout(resolve,150));
+    async function exercise(t,g,url){
+      let step={i:0,clicked:[],submitted:false};
+      const initial=look(t,step);
+      if(initial?.done)return q("advance",{status:"already-done"});
+      if(!initial?.target)return q("advance",{status:"blocked"});
+      const reserved=await q("reserve",initial.questions?{...verified,questions:initial.questions}:verified);
+      if(!same(g,url))return;
+      if(!reserved?.ok)return reserved?.code==="attempted"?q("advance",{status:"skipped"}):reserved;
+      const grant=reserved.grant; // only this invocation, never persisted or sent to diagnostics
+      const signature=JSON.stringify(t);
+      const valid=()=>same(g,url)&&here(t)&&grant?.id&&run?.runId===grant.runId&&run.index===grant.index&&
+        JSON.stringify(task())===signature&&grant.path===t.url&&run.reserved&&run.state==="running"&&Date.now()<Math.min(grant.expiresAt,run.expiresAt);
+      const surface=initial.data.page.surface;
+      let expected=initial,before=null,until=Date.now()+5000;
+      const finish=async status=>{
+        if(!valid())return;
+        const r=await q("finish",{grantId:grant.id,status});
+        if(status!=="confirmed"&&same(g,url)){
+          generation++;
+          if(r?.ok&&active()&&!(await q("pause"))?.ok)queueError();
+        }
+        return r;
+      };
+      while(valid()&&Date.now()<until){
+        if(!syntheticMain()||C.blocked(document))return finish("unknown");
+        if(before&&C.resultProof(before,inspect(),t))return finish("confirmed");
+        if(!before){
+          const action=look(t,step);
+          if(action&&action.data.page.surface!==surface)return finish("unknown");
+          if(action?.next){step={i:step.i+1,clicked:[],submitted:false};continue}
+          if(action?.target){
+            if(expected&&(action.target!==expected.target||action.label!==expected.label||action.submit!==expected.submit))return finish("unknown");
+            const checked=look(t,step);
+            if(!valid()||checked?.target!==action.target||checked.label!==action.label||checked.submit!==action.submit||
+              checked.data.page.surface!==surface||checked.data.question!==action.data.question)return finish("unknown");
+            expected=null;
+            if(t.choice||action.submit&&step.i===t.answers.length-1)before=checked.data;
+            if(action.submit)step.submitted=true;
+            else if(!t.choice)step.clicked.push(action.label);
+            until=Date.now()+5000;
+            checked.target.click();
+          }else if(expected||action?.done)return finish("unknown");
+        }
+        await delay();
       }
-      if(t.answers)return await applyPlan(t,data);
-      if(t.choice&&!attempt)return await sendChoice(t,data);
-      if(t.choice&&attempt&&Date.now()-attempt.at>16000)return await advance("unknown","Нет сообщения сайта. Повтор отключён");
-      if(t.choice&&attempt){say("Жду результата оценки «"+t.choice+"»…");return}
-      if(data.focus&&focused!==data.focus){focus(data.focus)}
-      if(attempt&&data.question&&data.question!==attempt.question){attempt=null}
-      if(attempt&&Date.now()-attempt.at>12000){
-        say("Подтверждения нет. Проверьте, нужно ли завершить опрос. «Дальше» оставит запись без подтверждения.");return;
-      }
-      if(attempt){say(data.incomplete?data.progress+". Продолжите на сайте.":"Жду сообщения сайта. При необходимости нажмите «Завершить» на сайте.");return}
-      if(data.available){say(data.progress|| (data.question?"Выберите ответ в форме на сайте.":"Выберите оценку на сайте."));return}
-      if(Date.now()-start>45000)return await halt("За 45 секунд форма не появилась. Проверьте вход и доступность карточки.");
-      say("Жду загрузки формы…");
-    }catch(e){fail(e)}finally{busy=false}
-  }
-  boot.code="RESTORE";
-  if(job?.running&&current()){
-    if(!matches(current())){await halt("Маршрут приостановлен при смене страницы.")}
-    else expand();
-  }
-  if(current()&&!job.running){paused=true;msg=job.pauseMessage||"Очередь на паузе.";expand()}
-  if(job?.returned&&!job.running&&job.source===sourceHere()){job.returned=false;await save();expand();el("details").open=true}
-  await openRequested().catch(e=>{fail(e)});
-  document.addEventListener("click",onAction,true);
-  const timer=setInterval(()=>{
-    if(!valid()){clearInterval(timer);host.remove();document.removeEventListener("click",onAction,true);return}
-    if(!host.isConnected)document.documentElement.append(host);
-    return tick();
-  },450);
-  window.addEventListener("pageshow",async event=>{
-    if(event.persisted){leaving=false;job=(await store.get(key))[key];if(job?.running)await halt("Возврат назад. Маршрут на паузе.")}
-  });
-  boot.reply=show=>{
-    if(!host.isConnected)document.documentElement.append(host);
-    if(show)expand();
-    return {ok:true,version:"0.8.0",main:!!document.querySelector("main"),blocked:C.blocked(document),count:job?.tasks.length||0};
-  };
-  boot.ready=true;boot.code="READY";
-  };
-  function errorBox(code){
-    try{
-      if(!valid())return;
-      const button=document.createElement("button");
-      button.textContent="АГ · Сбой запуска · "+code+" · Повторить";
-      button.style.cssText="position:fixed!important;left:12px!important;bottom:12px!important;z-index:2147483647!important;padding:14px!important;font:15px system-ui!important;color:white!important;background:#873f1c!important;border:0!important;border-radius:10px!important";
-      button.onclick=()=>boot.start().then(()=>{if(boot.ready)boot.reply(true)});
-      document.documentElement.append(button);boot.host=button;
-    }catch{}
+      return finish("unknown");
+    }
+    boot.reply=show=>{
+      if(!host.isConnected)document.documentElement.append(host);
+      if(show)expand();
+      return {ok:true,version:chrome.runtime.getManifest().version,main:!!document.querySelector("main"),blocked:C.blocked(document),fixture:dev};
+    };
+    document.documentElement.append(host);
+    if(dev)work(async(g,url)=>{
+      if(!(await q("read"))?.ok||!run.navigation||!same(g,url)||!syntheticMain()||!here(task())||run.navigation.path!==task().url)return;
+      if(document.readyState!=="complete")await new Promise(resolve=>window.addEventListener("load",resolve,{once:true}));
+      if(!same(g,url)||!syntheticMain()||C.blocked(document))return;
+      const r=await q("attach");
+      if(r?.ok&&same(g,url)){expand();await drive(g,url)}else if(same(g,url))queueError(r);
+    });
   }
   boot.start=()=>{
     if(boot.ready)return Promise.resolve();
-    if(boot.pending)return boot.pending;
-    boot.host?.remove();boot.host=null;
-    boot.pending=install().catch(err=>{
-      const code=String(err?.message||"");
-      boot.code=/^(?:WORKER_CONNECTION|WORKER_TIMEOUT|NO_TAB_ID|STORAGE|CORE)$/.test(code)?code:boot.code;
-      boot.host?.remove();boot.host=null;boot.ready=false;boot.reply=null;
-      errorBox(boot.code);
+    if(!boot.pending)boot.pending=install().then(()=>{boot.ready=true;boot.code="READY"}).catch(err=>{
+      boot.code=["CORE","NO_TAB_ID","STORAGE","WORKER_CONNECTION","WORKER_TIMEOUT"].includes(err?.message)?err.message:"UI";
     }).finally(()=>{boot.pending=null});
     return boot.pending;
   };
-  chrome.runtime.onMessage.addListener((msg,s,reply)=>{
+  chrome.runtime.onMessage.addListener((msg,_sender,reply)=>{
     if(!["ag8-open","ag8-probe"].includes(msg?.type))return;
     const deliver=()=>{
-      if(!boot.ready)return reply({ok:false,code:boot.code});
-      try{reply(boot.reply(msg.type==="ag8-open"))}catch{reply({ok:false,code:"RENDER"})}
+      try{reply(boot.ready?boot.reply(msg.type==="ag8-open"):{ok:false,code:boot.code})}
+      catch{reply({ok:false,code:"RENDER"})}
     };
     if(boot.pending){boot.pending.then(deliver);return true}
     deliver();

@@ -1,16 +1,11 @@
-import puppeteer from 'puppeteer';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Load configuration
-const configPath = path.join(__dirname, 'config.json');
-let config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-
-const BASE_URL = 'https://ag.mos.ru';
-const LOG_FILE = path.join(__dirname, 'bot.log');
+const DISABLED = 'Старый скрипт отключён. Используйте сборку WebExtension для предпросмотра.';
 
 class Logger {
   constructor(level = 'info') {
@@ -46,7 +41,7 @@ class Logger {
   }
 }
 
-class ActiveCitizenBot {
+export class ActiveCitizenBot {
   constructor(config) {
     this.config = config;
     this.logger = new Logger(config.logging.level);
@@ -62,48 +57,9 @@ class ActiveCitizenBot {
     this.running = false;
   }
 
-  async launch() {
-    this.logger.info('Launching browser...');
-    
-    const userDataDir = path.join(__dirname, this.config.browser.userDataDir);
-    
-    this.browser = await puppeteer.launch({
-      headless: this.config.browser.headless ? 'new' : false,
-      userDataDir,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--disable-accelerated-2d-canvas',
-        '--disable-gpu',
-        '--window-size=1920,1080'
-      ],
-      timeout: this.config.browser.timeout
-    });
+  async launch() { throw new Error(DISABLED); }
 
-    this.page = await this.browser.newPage();
-    
-    await this.page.setViewport({ width: 1920, height: 1080 });
-    
-    await this.page.setUserAgent(
-      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    );
-
-    this.logger.info('Browser launched successfully');
-  }
-
-  async navigateTo(path) {
-    const url = BASE_URL + path;
-    this.logger.info(`Navigating to: ${url}`);
-    await this.page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
-    await this.waitForSite();
-  }
-
-  async waitForSite() {
-    await this.page.waitForSelector('main', { timeout: 10000 }).catch(() => {
-      this.logger.warn('Main content not found');
-    });
-  }
+  async navigateTo() { throw new Error(DISABLED); }
 
   async isCaptcha() {
     const content = await this.page.content();
@@ -285,10 +241,11 @@ class ActiveCitizenBot {
         const submitButton = pollProcess.querySelector('button:not([disabled]):not([aria-disabled="true"])');
         if (!submitButton) return { done: false, reason: 'No submit button' };
 
+        const submitButtonText = submitButton.innerText.trim();
         return {
           done: false,
           options: options.map(o => o.label),
-          submitButtonText: submitButton.innerText.trim(),
+          submitButtonText,
           isLast: /завершить|проголосовать/i.test(submitButtonText.trim())
         };
       });
@@ -313,7 +270,7 @@ class ActiveCitizenBot {
         });
       }, randomOption);
 
-      await this.page.waitForTimeout(500);
+      await delay(500);
 
       const submitResult = await this.page.evaluate(() => {
         const main = document.querySelector('main');
@@ -332,7 +289,7 @@ class ActiveCitizenBot {
           const submitButton = pollProcess?.querySelector('button:not([disabled]):not([aria-disabled="true"])');
           submitButton?.click();
         });
-        await this.page.waitForTimeout(1000);
+        await delay(1000);
       }
     }
 
@@ -373,7 +330,7 @@ class ActiveCitizenBot {
     }, randomRating);
 
     if (result) {
-      await this.page.waitForTimeout(1500);
+      await delay(1500);
       this.stats.noveltiesRated++;
       this.logger.info('Novelty rated successfully');
       return true;
@@ -404,7 +361,7 @@ class ActiveCitizenBot {
     });
 
     if (result) {
-      await this.page.waitForTimeout(1500);
+      await delay(1500);
       this.stats.newsRated++;
       this.logger.info('News rated successfully');
       return true;
@@ -431,7 +388,7 @@ class ActiveCitizenBot {
           if (await this.isCaptcha()) break;
           
           await this.completePoll(polls[i].url);
-          await this.page.waitForTimeout(this.config.automation.polls.delayBetweenPolls);
+          await delay(this.config.automation.polls.delayBetweenPolls);
         }
       }
 
@@ -444,7 +401,7 @@ class ActiveCitizenBot {
           if (await this.isCaptcha()) break;
           
           await this.rateNovelty(novelties[i].url);
-          await this.page.waitForTimeout(this.config.automation.novelties.delayBetweenNovelties);
+          await delay(this.config.automation.novelties.delayBetweenNovelties);
         }
       }
 
@@ -457,7 +414,7 @@ class ActiveCitizenBot {
           if (await this.isCaptcha()) break;
           
           await this.rateNews(news[i].url);
-          await this.page.waitForTimeout(this.config.automation.news.delayBetweenNews);
+          await delay(this.config.automation.news.delayBetweenNews);
         }
       }
 
@@ -472,6 +429,7 @@ class ActiveCitizenBot {
     } catch (error) {
       this.logger.error(`Automation failed: ${error.message}`);
       this.stats.errors++;
+      throw error;
     } finally {
       await this.stop();
     }
@@ -486,5 +444,16 @@ class ActiveCitizenBot {
   }
 }
 
-const bot = new ActiveCitizenBot(config);
-bot.run().catch(console.error);
+export async function runMain(bot) {
+  try {
+    await bot.run();
+  } catch (error) {
+    console.error(error);
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  console.error(DISABLED);
+  process.exitCode = 1;
+}
